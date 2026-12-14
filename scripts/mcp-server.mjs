@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 /**
- * Zero-dependency stdio MCP server exposing `consult_carbon`, backed by
- * Antigravity CLI (`agy`) headless stream-json mode locked to Gemini 4 Carbon.
+ * Standalone zero-dependency stdio MCP server exposing `consult_carbon`,
+ * backed by Antigravity CLI (`agy`) headless stream-json mode locked to
+ * Gemini 4 Carbon. Supports CARBON_ADVISOR_AGENT="auto" so OpenCode works
+ * both with and without the Antigravity carbon-advisor plugin installed.
  */
 
 import { spawn } from "node:child_process";
@@ -12,15 +14,34 @@ import { fileURLToPath } from "node:url";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const PLUGIN_ROOT = path.resolve(__dirname, "..");
-const RUNTIME_DIR = path.join(PLUGIN_ROOT, "runtime");
+const BASE_ROOT =
+  path.basename(__dirname) === "scripts" ? path.resolve(__dirname, "..") : __dirname;
+const RUNTIME_DIR =
+  process.env.CARBON_ADVISOR_RUNTIME_DIR || path.join(BASE_ROOT, "runtime");
 
 const DEFAULT_MODEL = process.env.CARBON_ADVISOR_MODEL || "gemini-4-carbon-high";
-const DEFAULT_AGENT = process.env.CARBON_ADVISOR_AGENT || "carbon-advisor";
-const DEFAULT_TIMEOUT_MS = Number.parseInt(process.env.CARBON_ADVISOR_TIMEOUT_MS || "480000", 10);
+const CONFIGURED_AGENT =
+  process.env.CARBON_ADVISOR_AGENT !== undefined
+    ? process.env.CARBON_ADVISOR_AGENT.trim()
+    : "auto";
+const DEFAULT_TIMEOUT_MS = Number.parseInt(
+  process.env.CARBON_ADVISOR_TIMEOUT_MS || "480000",
+  10
+);
 const IS_NESTED = process.env.CARBON_ADVISOR_NESTED === "1";
 
 const SUPPORTED_STAGES = new Set(["plan", "review", "clarify", "consult"]);
+
+const FALLBACK_ADVISOR_PREAMBLE = [
+  "[Advisor Role — Strictly Read-Only]",
+  "You are a senior software architect and technical advisor. Do NOT read files, edit files, or run commands.",
+  "Judge strictly from the context, plan, diffs, and verbatim command outputs supplied below.",
+  "Reply in the same language as the prompt (Chinese for Chinese prompts, English for English prompts). Be concise and high-signal.",
+  "- plan: start with 'Verdict: PASS / REVISE / INSUFFICIENT_EVIDENCE' (or '结论: 通过 / 需修改 / 证据不足').",
+  "- review: start with 'Verdict: PASS / FAIL / INSUFFICIENT_EVIDENCE' (or '结论: 通过 / 不通过 / 证据不足'); tag issues [BLOCKER]/[SUGGESTION] (or [阻塞]/[建议]).",
+  "- clarify: objectively re-evaluate against the new raw evidence and retract prior objections if disproven.",
+  "- consult: lead with the recommendation, root cause, key trade-offs, and next minimal verification step.",
+].join("\n");
 
 const TOOL_DEFINITION = {
   name: "consult_carbon",
@@ -88,7 +109,8 @@ function resolveAgyExecutable() {
   if (process.env.CARBON_ADVISOR_AGY_BIN) {
     return process.env.CARBON_ADVISOR_AGY_BIN;
   }
-  const candidates = process.platform === "win32" ? ["agy.exe", "agy.cmd", "agy"] : ["agy"];
+  const candidates =
+    process.platform === "win32" ? ["agy.exe", "agy.cmd", "agy"] : ["agy"];
   const pathDirs = (process.env.PATH || "").split(path.delimiter).filter(Boolean);
   for (const dir of pathDirs) {
     for (const name of candidates) {
@@ -107,7 +129,6 @@ function resolveAgyExecutable() {
 
 function buildChildEnv() {
   const env = { ...process.env };
-  // Strip parent Antigravity session/LS env vars so child `agy` starts cleanly.
   for (const key of Object.keys(env)) {
     if (
       key.startsWith("ANTIGRAVITY_") ||
@@ -117,29 +138,88 @@ function buildChildEnv() {
       delete env[key];
     }
   }
-  // Prevent nested MCP recursion if child `agy` loads global plugins.
   env.CARBON_ADVISOR_NESTED = "1";
   return env;
 }
 
-function buildAdvisorPrompt({ stage, task, content, evidence }) {
-  const sections = [
+let cachedAutoAgentPromise = null;
+
+function resolveEffectiveAgent(agyBin) {
+  if (CONFIGURED_AGENT !== "auto") {
+    return Promise.resolve(CONFIGURED_AGENT);
+  }
+  if (!cachedAutoAgentPromise) {
+    cachedAutoAgentPromise = new Promise((resolve) => {
+      fs.mkdirSync(RUNTIME_DIR, { recursive: true });
+      const child = spawn(agyBin, ["agents"], {
+        cwd: RUNTIME_DIR,
+        env: buildChildEnv(),
+        stdio: ["ignore", "pipe", "ignore"],
+        windowsHide: true,
+      });
+      let out = "";
+      let done = false;
+      const finish = (val) => {
+        if (done) return;
+        done = true;
+        clearTimeout(t);
+        resolve(val);
+      };
+      const t = setTimeout(() => {
+        try {
+          child.kill();
+        } catch {
+          // Ignore kill error.
+        }
+        finish("");
+      }, 10000);
+      child.stdout.on("data", (d) => (out += d.toString("utf8")));
+      child.on("error", () => finish(""));
+      child.on("close", () => {
+        const names = out
+          .split(/\r?\n/)
+          .map((s) => s.trim())
+          .filter(Boolean);
+        finish(names.includes("carbon-advisor") ? "carbon-advisor" : "");
+      });
+    });
+  }
+  return cachedAutoAgentPromise;
+}
+
+function buildAdvisorPrompt({ stage, task, content, evidence, includePreamble }) {
+  const sections = [];
+  if (includePreamble) {
+    sections.push(FALLBACK_ADVISOR_PREAMBLE);
+  }
+  sections.push(
     `[Stage] ${stage}`,
     `[Task & Constraints]\n${task.trim()}`,
-    `[Content to Evaluate]\n${content.trim()}`,
-  ];
+    `[Content to Evaluate]\n${content.trim()}`
+  );
   if (evidence && evidence.trim().length > 0) {
     sections.push(`[Verifiable Raw Evidence]\n${evidence.trim()}`);
   }
   return sections.join("\n\n");
 }
 
-function runCarbonTurn({ prompt, conversationId, model }) {
-  return new Promise((resolve, reject) => {
-    fs.mkdirSync(RUNTIME_DIR, { recursive: true });
+async function runCarbonTurn({ stage, task, content, evidence, conversationId, model }) {
+  fs.mkdirSync(RUNTIME_DIR, { recursive: true });
 
-    const agyBin = resolveAgyExecutable();
-    const effectiveModel = (model && model.trim()) || DEFAULT_MODEL;
+  const agyBin = resolveAgyExecutable();
+  const effectiveAgent = await resolveEffectiveAgent(agyBin);
+  const effectiveModel = (model && model.trim()) || DEFAULT_MODEL;
+  const trimmedConvId = conversationId ? conversationId.trim() : "";
+
+  const prompt = buildAdvisorPrompt({
+    stage,
+    task,
+    content,
+    evidence,
+    includePreamble: !effectiveAgent && !trimmedConvId,
+  });
+
+  return new Promise((resolve, reject) => {
     const args = [
       "--input-format",
       "stream-json",
@@ -149,11 +229,13 @@ function runCarbonTurn({ prompt, conversationId, model }) {
       effectiveModel,
       "--disable-slash-commands",
     ];
-    if (DEFAULT_AGENT) {
-      args.push("--agent", DEFAULT_AGENT);
+    if (effectiveAgent) {
+      args.push("--agent", effectiveAgent);
+    } else {
+      args.push("--mode", "plan");
     }
-    if (conversationId && conversationId.trim()) {
-      args.push("--conversation", conversationId.trim());
+    if (trimmedConvId) {
+      args.push("--conversation", trimmedConvId);
     }
 
     const child = spawn(agyBin, args, {
@@ -164,7 +246,7 @@ function runCarbonTurn({ prompt, conversationId, model }) {
     });
 
     let settled = false;
-    let initConversationId = conversationId || "";
+    let initConversationId = trimmedConvId;
     let resultEvent = null;
     const stderrChunks = [];
     const textDeltas = [];
@@ -219,7 +301,6 @@ function runCarbonTurn({ prompt, conversationId, model }) {
         textDeltas.push(parsed.step_update.text_delta);
       } else if (parsed.event === "result" && parsed.result) {
         resultEvent = parsed.result;
-        // Gracefully end stream-json session after receiving turn result.
         try {
           child.stdin.end();
         } catch {
@@ -246,6 +327,7 @@ function runCarbonTurn({ prompt, conversationId, model }) {
         finish(null, {
           conversationId: resultEvent.conversation_id || initConversationId,
           model: effectiveModel,
+          agent: effectiveAgent || "default(plan)",
           response: finalText,
           durationSeconds: resultEvent.duration_seconds,
           numTurns: resultEvent.num_turns,
@@ -272,6 +354,7 @@ function formatAdvisorResult(res) {
   const metaParts = [
     `conversation_id: ${res.conversationId || "(none)"}`,
     `model: ${res.model}`,
+    `agent: ${res.agent}`,
   ];
   if (typeof res.numTurns === "number") {
     metaParts.push(`turn: ${res.numTurns}`);
@@ -291,7 +374,6 @@ function formatAdvisorResult(res) {
 async function handleRequest(msg) {
   const { id, method, params } = msg;
 
-  // Notifications have no id and must not receive a response.
   if (id === undefined || id === null) {
     return;
   }
@@ -392,8 +474,14 @@ async function handleRequest(msg) {
         return;
       }
 
-      const prompt = buildAdvisorPrompt({ stage, task, content, evidence });
-      const res = await runCarbonTurn({ prompt, conversationId, model });
+      const res = await runCarbonTurn({
+        stage,
+        task,
+        content,
+        evidence,
+        conversationId,
+        model,
+      });
       sendResult(id, {
         content: [
           {

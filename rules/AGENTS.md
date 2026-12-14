@@ -2,7 +2,7 @@
 
 When the `consult_carbon` tool is available (backed by `gemini-4-carbon-high` by default), follow this workflow.
 
-**Prerequisite**: Check the active primary model of the current session first. If the primary model is already **Gemini 4 Carbon** (model name or ID contains `carbon` / `gemini-4-carbon`), the advisor is the same tier as the primary model—skip this entire section: do not call `consult_carbon`, do not gate completion on advisor approval, and implement, verify, and report normally. Apply the steps below only when the primary model is not Carbon.
+**Prerequisite**: Check the active primary model of the current session first. **Apply this workflow ONLY when the primary model is Gemini 4 Neon** (model name or ID contains `neon` / `gemini-4-neon`). If the primary model is not Neon (e.g., already Carbon, Hydrogen, or another model), skip this entire section: do not automatically call `consult_carbon`, do not gate completion on advisor approval, and implement, verify, and report normally (unless the user explicitly asks to consult Carbon in the current turn).
 
 **Scope**:
 - **Full acceptance loop**: Non-trivial tasks (multi-file features, complex bug fixes, architecture refactors, high-risk changes, or tasks where the user explicitly requests advisor review). Skip the full loop for pure Q&A, tiny single-file edits, or pure docs/comment cleanup to avoid unnecessary quota usage.

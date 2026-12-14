@@ -61,11 +61,11 @@ agy plugin install ./carbon-advisor
 - 零工具纯思考 Agent：`carbon-advisor`
 - 常驻验收闭环规则：`rules/AGENTS.md`
 
-新开对话并将主模型选为 **Gemini 4 Neon**（或其他非 Carbon 模型）即可生效；若当前会话主模型本身已是 Carbon，规则会自动跳过闭环。
+新开对话并将主模型选为 **Gemini 4 Neon** 时自动生效；若主模型不是 Neon（如已是 Carbon、Hydrogen 或其他模型），规则会自动跳过闭环（除非你本轮显式要求调用）。
 
-### 2. OpenCode
+### 2. OpenCode（独立配置，零绝对路径）
 
-在你的 `opencode.json`（例如 `$OPENCODE_CONFIG_DIR/opencode.json`）的 `mcp.servers` 中添加：
+若希望 OpenCode 完全独立、跨盘符/跨机器只同步 `$OPENCODE_CONFIG_DIR` 即可用，可将 `scripts/mcp-server.mjs`（和空目录 `runtime/.keep`）放到 `$OPENCODE_CONFIG_DIR/mcp/carbon-advisor/` 下，然后在 `$OPENCODE_CONFIG_DIR/opencode.json` 的 `mcp.servers` 中添加：
 
 ```json
 {
@@ -76,11 +76,12 @@ agy plugin install ./carbon-advisor
         "protocol": "legacy",
         "command": [
           "node",
-          "/你的路径/carbon-advisor/scripts/mcp-server.mjs"
+          "{env:OPENCODE_CONFIG_DIR}/mcp/carbon-advisor/scripts/mcp-server.mjs"
         ],
+        "cwd": "{env:OPENCODE_CONFIG_DIR}",
         "environment": {
           "CARBON_ADVISOR_MODEL": "gemini-4-carbon-high",
-          "CARBON_ADVISOR_AGENT": "carbon-advisor",
+          "CARBON_ADVISOR_AGENT": "auto",
           "CARBON_ADVISOR_TIMEOUT_MS": "480000"
         },
         "timeout": {
@@ -94,7 +95,7 @@ agy plugin install ./carbon-advisor
 }
 ```
 
-> **提示**：要让 `CARBON_ADVISOR_AGENT=carbon-advisor` 生效，需先按上一步在 Antigravity 中注册本插件，确保 `agy agents` 能发现 `carbon-advisor`；否则也可将 `CARBON_ADVISOR_AGENT` 留空 `""` 使用默认 Agent。
+> **提示**：`CARBON_ADVISOR_AGENT=auto` 会自动探测 `agy agents`——本机装了 Antigravity `carbon-advisor` 插件时自动使用零工具精简 Agent 省 token；若只装了 OpenCode 没装 Antigravity 插件，则自动降级为 `agy --mode plan` + 内置只读提示词，无需任何额外依赖。
 
 随后将 [docs/AGENTS.zh-CN.md](docs/AGENTS.zh-CN.md)（或英文版 [rules/AGENTS.md](rules/AGENTS.md)）的内容加入 OpenCode 全局 `AGENTS.md` 即可启用完整验收闭环。
 
@@ -121,15 +122,16 @@ agy plugin install ./carbon-advisor
 | 环境变量 | 默认值 | 说明 |
 | --- | --- | --- |
 | `CARBON_ADVISOR_MODEL` | `gemini-4-carbon-high` | 默认调用的 Antigravity 模型 slug（见 `agy models`）。 |
-| `CARBON_ADVISOR_AGENT` | `carbon-advisor` | 传给 `agy --agent` 的 Agent 名（设为空字符串 `""` 则不传）。 |
+| `CARBON_ADVISOR_AGENT` | `auto` | `"auto"` 在检测到 `carbon-advisor` 时自动启用零工具 Agent，否则降级为 `--mode plan`；也可显式指定 Agent 名，或设 `""` 固定走 `--mode plan`。 |
 | `CARBON_ADVISOR_TIMEOUT_MS` | `480000` | 单轮超时时间（毫秒，默认 8 分钟）。 |
+| `CARBON_ADVISOR_RUNTIME_DIR` | `<base>/runtime` | 无头子进程 `agy` 使用的隔离空工作目录。 |
 | `CARBON_ADVISOR_AGY_BIN` | _（自动从 `PATH` 查找）_ | 手动指定 `agy` / `agy.exe` 可执行文件路径。 |
 
 ## 7 步 Advisor 验收闭环
 
 规则正文见 [docs/AGENTS.zh-CN.md](docs/AGENTS.zh-CN.md)（插件默认加载精简英文版 [rules/AGENTS.md](rules/AGENTS.md)）：
 
-1. **主模型已是 Carbon 时自动跳过**：避免同级重复调用。
+1. **仅主模型为 Gemini 4 Neon 时自动触发**：主模型为 Carbon、Hydrogen 或其他模型时默认跳过（显式要求除外）。
 2. **方案先行**：非简单任务动手前先调 `consult_carbon(stage="plan")`，记录 `conversation_id`。
 3. **执行并收集证据**：实现后保留改动文件列表、关键 diff 摘要和验证命令原始输出。
 4. **带证据验收**：调用 `consult_carbon(stage="review", conversation_id=...)` 进行客观验收。

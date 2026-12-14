@@ -61,11 +61,11 @@ Once enabled, Antigravity automatically loads:
 - Pure-reasoning agent `carbon-advisor` (`tools: []`)
 - Always-on acceptance loop rule (`rules/AGENTS.md`)
 
-Start a new conversation with **Gemini 4 Neon** (or another non-Carbon primary model) to use it. If you switch the primary model to Carbon, the rule automatically skips the advisor loop.
+Start a new conversation with **Gemini 4 Neon** to activate the loop automatically. When the primary model is not Neon (e.g., Carbon, Hydrogen, or another model), the rule automatically skips the advisor loop unless you explicitly ask to consult Carbon.
 
-### 2. OpenCode
+### 2. OpenCode (Standalone, No Absolute Paths)
 
-Add `carbon-advisor` under `mcp.servers` in your `opencode.json` (e.g., `$OPENCODE_CONFIG_DIR/opencode.json`):
+To keep OpenCode completely self-contained and portable across machines/drives, copy `scripts/mcp-server.mjs` (and an empty `runtime/.keep`) into `$OPENCODE_CONFIG_DIR/mcp/carbon-advisor/`, then add `carbon-advisor` under `mcp.servers` in `$OPENCODE_CONFIG_DIR/opencode.json`:
 
 ```json
 {
@@ -76,11 +76,12 @@ Add `carbon-advisor` under `mcp.servers` in your `opencode.json` (e.g., `$OPENCO
         "protocol": "legacy",
         "command": [
           "node",
-          "/absolute/path/to/carbon-advisor/scripts/mcp-server.mjs"
+          "{env:OPENCODE_CONFIG_DIR}/mcp/carbon-advisor/scripts/mcp-server.mjs"
         ],
+        "cwd": "{env:OPENCODE_CONFIG_DIR}",
         "environment": {
           "CARBON_ADVISOR_MODEL": "gemini-4-carbon-high",
-          "CARBON_ADVISOR_AGENT": "carbon-advisor",
+          "CARBON_ADVISOR_AGENT": "auto",
           "CARBON_ADVISOR_TIMEOUT_MS": "480000"
         },
         "timeout": {
@@ -94,7 +95,7 @@ Add `carbon-advisor` under `mcp.servers` in your `opencode.json` (e.g., `$OPENCO
 }
 ```
 
-> **Note:** For `CARBON_ADVISOR_AGENT=carbon-advisor` to resolve, register the plugin in Antigravity first (step 1 above) so `agy agents` discovers `carbon-advisor`. Alternatively, set `CARBON_ADVISOR_AGENT` to `""` to run with `agy`'s default agent.
+> **Note:** With `CARBON_ADVISOR_AGENT=auto`, the server automatically uses the zero-tool `carbon-advisor` agent whenever the Antigravity plugin is installed on the machine, and falls back to `agy --mode plan` with an embedded read-only advisor prompt if OpenCode is used completely standalone.
 
 Then append [rules/AGENTS.md](rules/AGENTS.md) (or the Chinese version [docs/AGENTS.zh-CN.md](docs/AGENTS.zh-CN.md)) into your OpenCode global `AGENTS.md`.
 
@@ -121,15 +122,16 @@ Point any stdio MCP client to:
 | Variable | Default | Description |
 | --- | --- | --- |
 | `CARBON_ADVISOR_MODEL` | `gemini-4-carbon-high` | Default Antigravity model slug (`agy models`). |
-| `CARBON_ADVISOR_AGENT` | `carbon-advisor` | Agent passed via `--agent` (set empty `""` to omit `--agent`). |
+| `CARBON_ADVISOR_AGENT` | `auto` | `"auto"` uses `carbon-advisor` when registered in `agy agents` and falls back to `--mode plan`; pass a specific agent name to pin it, or `""` to always use `--mode plan`. |
 | `CARBON_ADVISOR_TIMEOUT_MS` | `480000` | Per-turn timeout in milliseconds (8 minutes). |
+| `CARBON_ADVISOR_RUNTIME_DIR` | `<base>/runtime` | Isolated empty working directory for child `agy` processes. |
 | `CARBON_ADVISOR_AGY_BIN` | _(auto from `PATH`)_ | Explicit path to the `agy` / `agy.exe` executable. |
 
 ## Acceptance Loop Overview
 
 Bundled in [rules/AGENTS.md](rules/AGENTS.md) (Chinese copy: [docs/AGENTS.zh-CN.md](docs/AGENTS.zh-CN.md)):
 
-1. **Skip when primary is Carbon**: Avoid redundant same-tier calls.
+1. **Neon-only auto trigger**: Automatically activates only when the primary model is **Gemini 4 Neon** (skips Carbon, Hydrogen, and other models unless explicitly requested).
 2. **Plan first**: Call `consult_carbon(stage="plan")` on non-trivial tasks and save `conversation_id`.
 3. **Execute & gather evidence**: Collect changed files, key diffs, and raw command/test outputs.
 4. **Evidence-backed review**: Call `consult_carbon(stage="review", conversation_id=...)` with concrete evidence.
