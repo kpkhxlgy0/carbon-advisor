@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" fill="none">
+  <!-- Outer hexagonal carbon ring with ~10% transparent padding -->
+  <polygon
+    points="64,14 107.3,39 107.3,89 64,114 20.7,89 20.7,39"
+    stroke="#6366F1"
+    stroke-width="7"
+    stroke-linejoin="round"
+    fill="#6366F1"
+    fill-opacity="0.12"
+  />
+  <!-- Inner hexagonal bond accent -->
+  <polygon
+    points="64,30 93.4,47 93.4,81 64,98 34.6,81 34.6,47"
+    stroke="#06B6D4"
+    stroke-width="3.5"
+    stroke-linejoin="round"
+    stroke-dasharray="8 6"
+  />
+  <!-- Central advisor spark (four-point star) -->
+  <path
+    d="M64 38 L70.5 57.5 L90 64 L70.5 70.5 L64 90 L57.5 70.5 L38 64 L57.5 57.5 Z"
+    fill="#F59E0B"
+  />
+  <!-- Vertex carbon atoms -->
+  <circle cx="64" cy="14" r="5" fill="#6366F1" />
+  <circle cx="107.3" cy="39" r="5" fill="#06B6D4" />
+  <circle cx="107.3" cy="89" r="5" fill="#6366F1" />
+  <circle cx="64" cy="114" r="5" fill="#06B6D4" />
+  <circle cx="20.7" cy="89" r="5" fill="#6366F1" />
+  <circle cx="20.7" cy="39" r="5" fill="#06B6D4" />
+</svg>

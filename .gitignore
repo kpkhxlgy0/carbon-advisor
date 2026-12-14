@@ -1,0 +1,15 @@
+# OS & editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+
+# Logs & temporary files
+*.log
+*.tmp
+node_modules/
+
+# Keep isolated runtime directory clean
+runtime/*
+!runtime/.keep

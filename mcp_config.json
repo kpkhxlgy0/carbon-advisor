@@ -1,0 +1,21 @@
+{
+  "mcpServers": {
+    "carbon": {
+      "command": "node",
+      "args": [
+        "${PLUGIN_ROOT}/scripts/mcp-server.mjs"
+      ],
+      "env": {
+        "CARBON_ADVISOR_MODEL": "gemini-4-carbon-high",
+        "CARBON_ADVISOR_AGENT": "carbon-advisor",
+        "CARBON_ADVISOR_TIMEOUT_MS": "480000"
+      },
+      "timeoutSeconds": 600,
+      "tools": {
+        "consult_carbon": {
+          "eager": true
+        }
+      }
+    }
+  }
+}

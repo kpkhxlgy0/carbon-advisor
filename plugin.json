@@ -1,0 +1,29 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "carbon-advisor",
+  "displayName": "Carbon Advisor",
+  "version": "1.0.0",
+  "description": "Consult Gemini 4 Carbon (High) on demand as a read-only technical advisor for plan reviews, hard problems, and multi-round acceptance gates.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Review my implementation plan with Carbon Advisor before editing code",
+    "Consult Carbon Advisor to diagnose this tricky bug",
+    "Run Carbon Advisor final acceptance review with diff and test output"
+  ],
+  "author": {
+    "name": "kpkhxlgy0",
+    "url": "https://github.com/kpkhxlgy0"
+  },
+  "homepage": "https://github.com/kpkhxlgy0/carbon-advisor",
+  "repository": "https://github.com/kpkhxlgy0/carbon-advisor",
+  "license": "MIT",
+  "keywords": [
+    "antigravity",
+    "advisor",
+    "carbon",
+    "gemini",
+    "mcp",
+    "code-review",
+    "opencode"
+  ]
+}

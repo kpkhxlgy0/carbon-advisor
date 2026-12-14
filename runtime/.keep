@@ -1,0 +1,3 @@
+# Clean isolated working directory for headless `agy` advisor calls.
+# Keeping this directory free of workspace configs avoids spawning repo MCPs
+# or loading unrelated project rules inside Carbon advisor turns.
